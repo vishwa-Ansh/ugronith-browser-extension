@@ -1,0 +1,45 @@
+export const NATIVE_HOST = "com.ugronith.browser";
+
+export type PermissionName = "pageReading" | "tabAccess" | "imageAccess" | "videoInspection" | "screenshots" | "navigation" | "interaction" | "downloads";
+
+export type NativeRequest = {
+  id: string;
+  method: string;
+  params?: Record<string, unknown>;
+  sessionCredential?: string;
+};
+
+export type NativeResponse = {
+  id?: string;
+  ok?: boolean;
+  result?: unknown;
+  error?: { code: string; message: string };
+  event?: string;
+};
+
+export type ExtensionState = {
+  nativeConnected: boolean;
+  paired: boolean;
+  lastConnectedAt?: number;
+  authorizedOrigins: string[];
+  permissions: Record<PermissionName, boolean>;
+};
+
+export const DEFAULT_PERMISSIONS: Record<PermissionName, boolean> = {
+  pageReading: false,
+  tabAccess: false,
+  imageAccess: false,
+  videoInspection: false,
+  screenshots: false,
+  navigation: false,
+  interaction: false,
+  downloads: false,
+};
+
+export function isNativeResponse(value: unknown): value is NativeResponse {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return (typeof record.id === "string" || typeof record.event === "string") &&
+    (record.ok === undefined || typeof record.ok === "boolean") &&
+    (record.error === undefined || (typeof record.error === "object" && record.error !== null));
+}
