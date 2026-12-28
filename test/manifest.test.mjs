@@ -49,6 +49,27 @@ test("tab picker shares a deduplicated selection in one backend collection", asy
   assert.match(background, /shareId, activeTabId/);
 });
 
+test("shared tabs synchronize completed navigation, active selection, and closure events", async () => {
+  const background = await readFile(new URL("../src/background/index.ts", import.meta.url), "utf8");
+  assert.match(background, /chrome\.tabs\.onUpdated\.addListener/);
+  assert.match(background, /changeInfo\.status !== "complete"/);
+  assert.match(background, /chrome\.tabs\.onActivated\.addListener/);
+  assert.match(background, /chrome\.tabs\.onRemoved\.addListener/);
+  assert.match(background, /sharedShareId/);
+  assert.match(background, /snapshot\.shareId !== saved\.sharedShareId/);
+});
+
+test("browser tasks use fixed Chrome operations and enforce feature toggles", async () => {
+  const background = await readFile(new URL("../src/background/index.ts", import.meta.url), "utf8");
+  assert.match(background, /async function executeBrowserAction/);
+  assert.match(background, /Enable Browser Navigation/);
+  assert.match(background, /Enable Browser Interaction/);
+  assert.match(background, /Enable Page Reading/);
+  assert.match(background, /browserTaskResult:/);
+  assert.match(background, /chrome\.tabs\.captureVisibleTab/);
+  assert.doesNotMatch(background, /eval\s*\(|new Function\s*\(/);
+});
+
 test("extension uses one configured API address without an editable origin field", async () => {
   const background = await readFile(new URL("../src/background/index.ts", import.meta.url), "utf8");
   const options = await readFile(new URL("../src/options/main.tsx", import.meta.url), "utf8");

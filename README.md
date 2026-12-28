@@ -23,9 +23,15 @@ The extension ID is pinned in `manifest.json`; the backend validates its origin 
 
 Use **Share page** for the active tab, or highlight up to eight tabs in Chrome and choose **Share selected tabs**. You can grant Chrome access to all HTTP/HTTPS sites once in extension settings, or authorize origins individually. Shared page text, links, tables, code snippets, and metadata are kept by the active account session for 15 minutes and become available in Web and Desktop chat when browser context is enabled and the request is about those pages. Install/apply the backend browser-context migration before sharing.
 
+After sharing, the extension synchronizes completed navigations, active-tab selection, and tab closure. It clears the old page text while a shared tab is loading and records when Chrome no longer grants access to a page. It does not continuously upload page contents.
+
+## Browser tasks
+
+With Developer Mode enabled, the backend can send a validated task to the paired extension. Enable **Browser Navigation** for navigation, search, tab switching, and reload. Enable **Browser Interaction** for scrolling and page controls. Enable **Page Reading** and authorize the current site before reading page content. Enable **Screenshots** before a visible-tab capture. The extension performs fixed Chrome operations, reports each result, and caches the most recent step result so a service-worker restart does not repeat a completed action. Every generic click pauses for confirmation in the Web or Desktop task card.
+
 ## Privacy model
 
 - Page content is read only after the user grants Chrome access for each website and explicitly chooses **Share page** or **Share selected tabs**.
-- The extension does not enumerate history, read cookies, collect credentials, or automatically inspect tabs.
+- The extension does not enumerate history, read cookies or authentication tokens, collect credentials, or inspect unshared tabs.
 - Chrome grants and Ugronith feature toggles are separate checks. Either can block access.
-- Page content is limited to visible text and selected page structure. Browser navigation, clicking, typing, screenshots, vision, media access, and downloads are not available.
+- Page content is limited to visible text and selected page structure. Password and hidden input values are never read. No arbitrary page JavaScript is evaluated, and task plans cannot submit forms or perform purchases, payments, publishing, deletion, or account-setting changes.
