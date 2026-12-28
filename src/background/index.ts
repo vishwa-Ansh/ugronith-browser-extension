@@ -1,4 +1,5 @@
 import { DEFAULT_PERMISSIONS, isNativeResponse, NATIVE_HOST, type ExtensionState, type NativeResponse, type PermissionName } from "../shared/protocol";
+import { API_BASE_URL } from "../shared/config";
 
 const pending = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
 let port: chrome.runtime.Port | undefined;
@@ -6,11 +7,11 @@ let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
 let manuallyDisconnected = false;
 
 async function getState(): Promise<ExtensionState> {
-  const saved = await chrome.storage.local.get(["paired", "apiBaseUrl", "accountEmail", "lastConnectedAt", "authorizedOrigins", "permissions"]);
+  const saved = await chrome.storage.local.get(["paired", "accountEmail", "lastConnectedAt", "nativeError", "authorizedOrigins", "permissions"]);
   return {
     nativeConnected: Boolean(port),
+    nativeError: typeof saved.nativeError === "string" ? saved.nativeError : undefined,
     paired: saved.paired === true,
-    apiBaseUrl: typeof saved.apiBaseUrl === "string" ? saved.apiBaseUrl : "http://localhost:4000",
     accountEmail: typeof saved.accountEmail === "string" ? saved.accountEmail : undefined,
     lastConnectedAt: typeof saved.lastConnectedAt === "number" ? saved.lastConnectedAt : undefined,
     authorizedOrigins: Array.isArray(saved.authorizedOrigins) ? saved.authorizedOrigins.filter((item): item is string => typeof item === "string") : [],
@@ -28,6 +29,7 @@ function connectNative() {
   try {
     const current = chrome.runtime.connectNative(NATIVE_HOST);
     port = current;
+    void chrome.storage.local.remove("nativeError");
     current.onMessage.addListener((raw: unknown) => {
       if (!isNativeResponse(raw)) return;
       const response = raw as NativeResponse;
@@ -41,13 +43,18 @@ function connectNative() {
     });
     current.onDisconnect.addListener(() => {
       const reason = chrome.runtime.lastError?.message ?? "Ugronith Desktop is not available.";
+      void chrome.storage.local.set({ nativeError: reason });
       if (port === current) port = undefined;
       failPending(reason);
       if (!manuallyDisconnected) reconnectTimer = setTimeout(connectNative, 2500);
       void chrome.runtime.sendMessage({ type: "UBI_STATE_CHANGED" }).catch(() => undefined);
     });
     void chrome.storage.local.set({ lastConnectedAt: Date.now() });
-  } catch { port = undefined; }
+  } catch (error) {
+    port = undefined;
+    const message = error instanceof Error ? error.message : "Ugronith Desktop is not available.";
+    void chrome.storage.local.set({ nativeError: message });
+  }
 }
 
 function requestNative(method: string, params: Record<string, unknown> = {}, timeoutMs = 15_000): Promise<unknown> {
@@ -82,8 +89,8 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   });
 });
 
-async function setUpAccountConnection(email: string, password: string, apiBaseUrl: string) {
-  const base = new URL(apiBaseUrl.trim());
+async function setUpAccountConnection(email: string, password: string) {
+  const base = new URL(API_BASE_URL);
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname.toLowerCase());
   if ((base.protocol !== "https:" && !(base.protocol === "http:" && local)) || base.username || base.password || base.search || base.hash) throw new Error("Use a secure Ugronith API URL. HTTP is allowed only for localhost.");
   const normalizedBase = base.toString().replace(/\/$/, "");
@@ -96,10 +103,13 @@ async function setUpAccountConnection(email: string, password: string, apiBaseUr
     signal: AbortSignal.timeout(12_000),
   });
   const data = await response.json().catch(() => null) as { token?: string; message?: string } | null;
-  if (!response.ok || !data?.token) throw new Error(data?.message ?? "Could not sign in to Ugronith.");
+  if (!response.ok || !data?.token) {
+    if (response.status >= 500) throw new Error(`Ugronith API returned ${response.status}. Check the backend logs and apply any pending database migrations.`);
+    throw new Error(data?.message ?? "Could not sign in to Ugronith.");
+  }
   try {
     const result = await requestNative("auth.store", { token: data.token, apiBaseUrl: normalizedBase });
-    await chrome.storage.local.set({ paired: true, apiBaseUrl: normalizedBase, accountEmail: email.trim(), lastConnectedAt: Date.now() });
+      await chrome.storage.local.set({ paired: true, accountEmail: email.trim(), lastConnectedAt: Date.now(), nativeError: "" });
     return result;
   } catch (error) {
     await fetch(`${normalizedBase}/api/developer/bridge/extension-logout`, { method: "POST", headers: { Authorization: `Bearer ${data.token}` } }).catch(() => undefined);
@@ -109,7 +119,7 @@ async function setUpAccountConnection(email: string, password: string, apiBaseUr
 
 chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
   if (!message || typeof message !== "object") return;
-  const item = message as { type?: unknown; method?: unknown; params?: unknown; origin?: unknown; permission?: unknown; enabled?: unknown; email?: unknown; password?: unknown; apiBaseUrl?: unknown };
+  const item = message as { type?: unknown; method?: unknown; params?: unknown; origin?: unknown; permission?: unknown; enabled?: unknown; email?: unknown; password?: unknown };
   if (item.type === "UBI_GET_STATE") { void getState().then(sendResponse); return true; }
   if (item.type === "UBI_CONNECT") {
     manuallyDisconnected = false;
@@ -117,22 +127,10 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
     void requestNative("connection.status").then((result) => chrome.storage.local.set({ paired: true }).then(() => sendResponse({ ok: true, result }))).catch((error: Error) => sendResponse({ ok: false, error: error.message }));
     return true;
   }
-  if (item.type === "UBI_SIGN_IN" && typeof item.email === "string" && typeof item.password === "string" && typeof item.apiBaseUrl === "string") {
+  if (item.type === "UBI_SIGN_IN" && typeof item.email === "string" && typeof item.password === "string") {
     manuallyDisconnected = false;
     connectNative();
-    void setUpAccountConnection(item.email, item.password, item.apiBaseUrl).then((result) => sendResponse({ ok: true, result })).catch((error: Error) => sendResponse({ ok: false, error: error.message }));
-    return true;
-  }
-  if (item.type === "UBI_SAVE_API_BASE" && typeof item.apiBaseUrl === "string") {
-    const requestedApiBase = item.apiBaseUrl;
-    void (async () => {
-      const base = new URL(requestedApiBase.trim());
-      const local = ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname.toLowerCase());
-      if ((base.protocol !== "https:" && !(base.protocol === "http:" && local)) || base.username || base.password || base.search || base.hash || base.pathname !== "/") throw new Error("Enter the API origin only, such as http://localhost:4000.");
-      if (!(await chrome.permissions.contains({ origins: [`${base.origin}/*`] }))) throw new Error("Allow Chrome access to the Ugronith API, then try again.");
-      await chrome.storage.local.set({ apiBaseUrl: base.origin });
-      sendResponse({ ok: true, apiBaseUrl: base.origin });
-    })().catch((error: Error) => sendResponse({ ok: false, error: error.message }));
+    void setUpAccountConnection(item.email, item.password).then((result) => sendResponse({ ok: true, result })).catch((error: Error) => sendResponse({ ok: false, error: error.message }));
     return true;
   }
   if (item.type === "UBI_DISCONNECT") {
@@ -176,13 +174,12 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
   }
   if (item.type === "UBI_AUTHORIZE_ACTIVE_ORIGIN") {
     void (async () => {
-      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-      if (!tab?.url || !tab.id) throw new Error("No active page is available.");
-      const url = new URL(tab.url);
+      if (typeof item.origin !== "string") throw new Error("Choose the active website again and retry.");
+      const url = new URL(item.origin);
       if (!/^https?:$/.test(url.protocol)) throw new Error("Chrome internal pages cannot be shared.");
+      if (url.origin !== item.origin || url.pathname !== "/" || url.search || url.hash) throw new Error("The website address is invalid.");
       const pattern = `${url.protocol}//${url.host}/*`;
-      const allowed = await chrome.permissions.request({ permissions: ["scripting"], origins: [pattern] });
-      if (!allowed) throw new Error("Chrome permission was not granted.");
+      if (!(await chrome.permissions.contains({ permissions: ["scripting"], origins: [pattern] }))) throw new Error("Allow Chrome access to this website, then retry.");
       const state = await getState();
       await chrome.storage.local.set({ authorizedOrigins: [...new Set([...state.authorizedOrigins, url.origin])] });
       sendResponse({ ok: true, origin: url.origin });

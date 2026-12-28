@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Ugronith Browser Intelligence",
+  "short_name": "Ugronith",
+  "description": "Connect user-authorized Chrome pages to Ugronith Desktop.",
+  "version": "0.1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAolNQ2/ITV7E9evRTh/9BJ+ilPMnnAGP12TaFbl1j2okCPA2ExmwppMI9lHeNGUwtXtkOjX9DHvJcnJxzDOfx2/Rartjk+e5Vt04F4jL1og5QkqT6rReXkfR8FUbfRsWgnocH2xYlHmQoc/UYGyZN6Pwl1hctw+nuhT2y2nHh6qSMzK4ja0dYWmLinZJaEgLlx09ZIIlPaXpmgk31VpPC2gGG4CdA4Zz6Sbqyg56Wef+snv/xm+rxC+2w8aS2yvGqc5Vzh0Nk63yTrAZ2iHK2nNZreKWyTgJs1LfT2dQrUPSTtSVix8RyEkhVeHAXlsx1duKOIGiNjyp/lJQ7XYFV/wIDAQAB",
+  "permissions": ["storage", "nativeMessaging", "activeTab", "alarms"],
+  "optional_permissions": ["tabs", "scripting", "downloads"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "action": { "default_title": "Ugronith Browser Intelligence", "default_popup": "popup.html" },
+  "options_page": "options.html",
+  "background": { "service_worker": "background.js", "type": "module" }
+}

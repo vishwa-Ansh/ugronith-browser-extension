@@ -29,3 +29,11 @@ test("background does not expose arbitrary JavaScript execution", async () => {
   assert.match(source, /chrome\.scripting\.executeScript/);
   assert.match(source, /state\.authorizedOrigins\.includes\(origin\)/);
 });
+
+test("extension uses one configured API address without an editable origin field", async () => {
+  const background = await readFile(new URL("../src/background/index.ts", import.meta.url), "utf8");
+  const options = await readFile(new URL("../src/options/main.tsx", import.meta.url), "utf8");
+  assert.match(background, /API_BASE_URL/);
+  assert.doesNotMatch(background, /UBI_SAVE_API_BASE/);
+  assert.doesNotMatch(options, /Ugronith API origin|Save API address/);
+});

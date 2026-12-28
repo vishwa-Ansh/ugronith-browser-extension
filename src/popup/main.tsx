@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { ArrowUpRight, BookOpen, Check, CircleAlert, Link2, Settings2, Unplug } from "lucide-react";
 import "../ui.css";
 import type { ExtensionState } from "../shared/protocol";
+import { API_BASE_URL } from "../shared/config";
 
 function Popup() {
   const [state, setState] = useState<ExtensionState | null>(null);
@@ -17,10 +18,10 @@ function Popup() {
     if (busy) return;
     setBusy(true); setMessage("");
     try {
-      const apiOrigin = new URL(state?.apiBaseUrl ?? "http://localhost:4000").origin;
+      const apiOrigin = new URL(API_BASE_URL).origin;
       const allowed = await chrome.permissions.request({ origins: [`${apiOrigin}/*`] });
-      if (!allowed) throw new Error("Chrome did not grant access to the Ugronith API.");
-      const result = await chrome.runtime.sendMessage({ type: "UBI_SIGN_IN", email, password, apiBaseUrl: state?.apiBaseUrl ?? "http://localhost:4000" }) as { ok: boolean; error?: string };
+      if (!allowed) throw new Error("Chrome access is needed once to sign in to Ugronith.");
+      const result = await chrome.runtime.sendMessage({ type: "UBI_SIGN_IN", email, password }) as { ok: boolean; error?: string };
       if (!result.ok) throw new Error(result.error ?? "Could not connect Ugronith Desktop.");
       setPassword(""); setMessage("Connected. This account stays connected until you sign out."); await refresh();
     } catch (error) { setMessage(error instanceof Error ? error.message : "Could not sign in to Ugronith."); }
@@ -34,7 +35,19 @@ function Popup() {
   };
   const authorize = async () => {
     setBusy(true); setMessage("");
-    try { const result = await chrome.runtime.sendMessage({ type: "UBI_AUTHORIZE_ACTIVE_ORIGIN" }) as { ok: boolean; origin?: string; error?: string }; if (!result.ok) throw new Error(result.error); setMessage(`Authorized ${result.origin} for this extension.`); await refresh(); }
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      if (!tab?.url) throw new Error("No active page is available.");
+      const url = new URL(tab.url);
+      if (!/^https?:$/.test(url.protocol)) throw new Error("Chrome internal pages cannot be shared.");
+      const origin = url.origin;
+      const allowed = await chrome.permissions.request({ permissions: ["scripting"], origins: [`${origin}/*`] });
+      if (!allowed) throw new Error("Chrome did not grant permission for this website.");
+      const result = await chrome.runtime.sendMessage({ type: "UBI_AUTHORIZE_ACTIVE_ORIGIN", origin }) as { ok: boolean; origin?: string; error?: string };
+      if (!result.ok) throw new Error(result.error ?? "Could not authorize this website.");
+      setMessage(`Authorized ${result.origin} for this extension.`);
+      await refresh();
+    }
     catch (error) { setMessage(error instanceof Error ? error.message : "Could not authorize this page."); }
     finally { setBusy(false); }
   };
