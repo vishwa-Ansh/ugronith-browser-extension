@@ -1,5 +1,3 @@
-export const NATIVE_HOST = "com.ugronith.browser";
-
 export type PermissionName = "pageReading" | "tabAccess" | "imageAccess" | "videoInspection" | "screenshots" | "navigation" | "interaction" | "downloads";
 
 export type NativeRequest = {
@@ -18,12 +16,14 @@ export type NativeResponse = {
 };
 
 export type ExtensionState = {
+  /** Legacy property name retained for popup compatibility; means backend session is live. */
   nativeConnected: boolean;
   nativeError?: string;
   paired: boolean;
   accountEmail?: string;
   lastConnectedAt?: number;
   authorizedOrigins: string[];
+  allSitesAccess: boolean;
   permissions: Record<PermissionName, boolean>;
 };
 
@@ -31,6 +31,8 @@ export type BrowserPageContext = {
   tabId: string;
   title: string;
   url: string;
+  faviconUrl?: string;
+  lastUpdatedAt?: string;
   text: string;
   selectedText: string;
   headings: string[];

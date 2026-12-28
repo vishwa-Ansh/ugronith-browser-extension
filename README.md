@@ -1,12 +1,12 @@
 # Ugronith Browser Intelligence (UBI)
 
-This is an independent Chrome Manifest V3 extension project. It uses a TypeScript background service worker and React popup/options pages. Its base permissions are limited to local settings, Native Messaging, and the temporary active-tab grant that Chrome provides when the user opens the extension. Tab enumeration, script injection, downloads, and website access are optional.
+This is an independent Chrome Manifest V3 extension project. It uses a TypeScript background service worker and React popup/options pages. Its base permissions are limited to local settings, identity, alarms, and the temporary active-tab grant that Chrome provides when the user opens the extension. Tab enumeration, script injection, downloads, and website access are optional.
 
 ## Account connection
 
-The extension signs in with the same Ugronith account used in Web or Desktop. It does not use a pairing code. The password is sent only to the configured Ugronith API for sign-in and is cleared from the popup after a successful connection. The resulting session token is stored by the Desktop Native Messaging host using the operating system's encrypted storage.
+The extension uses the existing Ugronith account session. It creates a short-lived pairing request, opens the Ugronith Web approval page, and exchanges a one-use authorization code with PKCE. The extension never asks for or stores the account password. It stores its scoped browser session in extension storage and communicates directly with the Ugronith API over HTTPS.
 
-Install a packaged Ugronith Desktop build first. On launch, Desktop registers the `com.ugronith.browser` Native Messaging host with Chrome. Then load this extension's `dist` directory in Chrome, open its popup, and sign in. The extension reconnects when Chrome or Desktop restarts. Signing out of the Ugronith account revokes the extension session; **Sign out** in the extension disconnects this browser.
+Load this extension's `dist` directory in Chrome, open its popup, and choose **Connect to Ugronith**. No Desktop app or Native Messaging host is required. Set `VITE_UGRONITH_API_URL` and `VITE_UGRONITH_WEB_URL` when building for a deployed environment. The extension restores its session when Chrome restarts and sends a backend heartbeat. Disconnect in Web settings revokes browser sessions for the account.
 
 Both Desktop and Web settings include **Browser Integration** to show setup instructions and account connection status. Developer Mode must be enabled for the account.
 
@@ -15,13 +15,13 @@ Both Desktop and Web settings include **Browser Integration** to show setup inst
 1. Install Node.js 20.19+ and run `npm install` in this directory.
 2. Run `npm run typecheck`, `npm test`, and `npm run build`.
 3. In Chrome, open `chrome://extensions`, turn on Developer mode, choose **Load unpacked**, and select this project's `dist` directory.
-4. Start the installed Ugronith Desktop app, then sign in from the extension popup. The extension uses the API address set when it was built; users do not need to enter or reconnect an API origin.
+4. Choose **Connect to Ugronith** in the extension popup and approve the request in the account page.
 
-The extension ID is pinned in `manifest.json`; the same ID must be present in every Native Messaging host allowlist. Never publish a replacement extension with a different key unless Desktop host registration is updated with it.
+The extension ID is pinned in `manifest.json`; the backend validates its origin and callback URL during pairing. Never publish a replacement extension with a different key unless the backend allowlist is updated with it.
 
 ## Page context sharing
 
-Use **Share page** for the active tab, or highlight up to eight tabs in Chrome and choose **Share selected tabs**. Each page must have an origin authorized in the extension. Shared page text, links, tables, code snippets, and metadata are kept by the active account session for 15 minutes and become available in Web and Desktop chat after the user attaches the context control above the composer. Install/apply the backend browser-context migration before sharing.
+Use **Share page** for the active tab, or highlight up to eight tabs in Chrome and choose **Share selected tabs**. You can grant Chrome access to all HTTP/HTTPS sites once in extension settings, or authorize origins individually. Shared page text, links, tables, code snippets, and metadata are kept by the active account session for 15 minutes and become available in Web and Desktop chat when browser context is enabled and the request is about those pages. Install/apply the backend browser-context migration before sharing.
 
 ## Privacy model
 
