@@ -12,7 +12,7 @@ test("extension uses Manifest V3 and an independent service worker", () => {
 });
 
 test("broad browser permissions stay optional", () => {
-  assert.deepEqual(manifest.permissions, ["storage", "nativeMessaging", "activeTab"]);
+  assert.deepEqual(manifest.permissions, ["storage", "nativeMessaging", "activeTab", "alarms"]);
   assert.ok(manifest.optional_permissions.includes("tabs"));
   assert.ok(manifest.optional_permissions.includes("scripting"));
   assert.deepEqual(manifest.optional_host_permissions, ["http://*/*", "https://*/*"]);

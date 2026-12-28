@@ -20,6 +20,8 @@ export type NativeResponse = {
 export type ExtensionState = {
   nativeConnected: boolean;
   paired: boolean;
+  apiBaseUrl: string;
+  accountEmail?: string;
   lastConnectedAt?: number;
   authorizedOrigins: string[];
   permissions: Record<PermissionName, boolean>;
