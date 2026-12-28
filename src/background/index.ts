@@ -1,4 +1,4 @@
-import { DEFAULT_PERMISSIONS, isNativeResponse, NATIVE_HOST, type ExtensionState, type NativeResponse, type PermissionName } from "../shared/protocol";
+import { DEFAULT_PERMISSIONS, isNativeResponse, NATIVE_HOST, type BrowserPageContext, type ExtensionState, type NativeResponse, type PermissionName } from "../shared/protocol";
 import { API_BASE_URL } from "../shared/config";
 
 const pending = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
@@ -70,6 +70,16 @@ function requestNative(method: string, params: Record<string, unknown> = {}, tim
     try { port?.postMessage({ id, method, params }); }
     catch (error) { clearTimeout(timer); pending.delete(id); reject(error instanceof Error ? error : new Error("Could not send the desktop request.")); }
   });
+}
+
+async function readAuthorizedTab(tab: chrome.tabs.Tab, state: ExtensionState): Promise<BrowserPageContext> {
+  if (!tab.id || !tab.url) throw new Error("A selected tab is no longer available.");
+  const url = new URL(tab.url);
+  if (!/^https?:$/.test(url.protocol) || !state.authorizedOrigins.includes(url.origin)) throw new Error(`Authorize ${url.origin} in the extension before sharing its page.`);
+  if (!(await chrome.permissions.contains({ permissions: ["scripting"], origins: [`${url.protocol}//${url.host}/*`] }))) throw new Error(`Chrome access to ${url.origin} is missing. Authorize that website again.`);
+  const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => ({ title: document.title, url: location.href, text: document.body?.innerText?.slice(0, 12_000) ?? "", selectedText: window.getSelection()?.toString().slice(0, 400) ?? "", headings: Array.from(document.querySelectorAll("h1,h2,h3")).slice(0, 30).map((node) => node.textContent?.trim().slice(0, 300) ?? "").filter(Boolean), links: Array.from(document.querySelectorAll("a[href]")).slice(0, 40).map((node) => (node as HTMLAnchorElement).href).filter((href) => /^https?:\/\//i.test(href)), tables: Array.from(document.querySelectorAll("table")).slice(0, 10).map((table) => table.innerText.slice(0, 2000)), codeSnippets: Array.from(document.querySelectorAll("pre,code")).slice(0, 8).map((node) => node.textContent?.slice(0, 3000) ?? "").filter(Boolean), metaDescription: document.querySelector('meta[name="description"]')?.getAttribute("content")?.slice(0, 500) ?? "" }) });
+  if (!result) throw new Error("The selected page did not return readable content.");
+  return { ...result, tabId: String(tab.id) };
 }
 
 chrome.runtime.onInstalled.addListener((details) => {
@@ -191,13 +201,25 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
       const state = await getState();
       if (!state.permissions.pageReading) throw new Error("Enable Page Reading in extension settings first.");
       const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-      if (!tab?.id || !tab.url) throw new Error("No active page is available.");
-      const origin = new URL(tab.url).origin;
-      if (!state.authorizedOrigins.includes(origin)) throw new Error("Authorize this website from the extension first.");
-      const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => ({ title: document.title, url: location.href, text: document.body?.innerText?.slice(0, 60_000) ?? "", headings: Array.from(document.querySelectorAll("h1,h2,h3")).slice(0, 100).map((node) => node.textContent?.trim()).filter(Boolean) }) });
-      if (!result) throw new Error("The page did not return readable content.");
-      await requestNative("browser.page_read", { tabId: tab.id, origin, page: result });
+      if (!tab?.id) throw new Error("No active page is available.");
+      const result = await readAuthorizedTab(tab, state);
+      await requestNative("browser.page_read", { pages: [result] });
       sendResponse({ ok: true, page: result });
+    })().catch((error: Error) => sendResponse({ ok: false, error: error.message }));
+    return true;
+  }
+  if (item.type === "UBI_READ_SELECTED_TABS") {
+    void (async () => {
+      const state = await getState();
+      if (!state.paired) throw new Error("Sign in to Ugronith before sharing browser pages.");
+      if (!state.permissions.pageReading) throw new Error("Enable Page Reading in extension settings first.");
+      if (!(await chrome.permissions.contains({ permissions: ["tabs"] }))) throw new Error("Allow tab access once to share the tabs you select.");
+      const tabs = await chrome.tabs.query({ currentWindow: true, highlighted: true });
+      if (!tabs.length) throw new Error("Select one or more tabs in Chrome first.");
+      if (tabs.length > 8) throw new Error("Select up to 8 tabs at a time.");
+      const pages = await Promise.all(tabs.map((tab) => readAuthorizedTab(tab, state)));
+      await requestNative("browser.page_read", { pages });
+      sendResponse({ ok: true, count: pages.length });
     })().catch((error: Error) => sendResponse({ ok: false, error: error.message }));
     return true;
   }

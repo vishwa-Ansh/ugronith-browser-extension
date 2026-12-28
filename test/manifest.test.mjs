@@ -27,7 +27,14 @@ test("background does not expose arbitrary JavaScript execution", async () => {
   const source = await readFile(new URL("../src/background/index.ts", import.meta.url), "utf8");
   assert.doesNotMatch(source, /eval\s*\(|new Function\s*\(/);
   assert.match(source, /chrome\.scripting\.executeScript/);
-  assert.match(source, /state\.authorizedOrigins\.includes\(origin\)/);
+  assert.match(source, /state\.authorizedOrigins\.includes\(url\.origin\)/);
+});
+
+test("multi-tab sharing reads only highlighted tabs and enforces an eight-tab limit", async () => {
+  const source = await readFile(new URL("../src/background/index.ts", import.meta.url), "utf8");
+  assert.match(source, /chrome\.tabs\.query\(\{ currentWindow: true, highlighted: true \}\)/);
+  assert.match(source, /tabs\.length > 8/);
+  assert.match(source, /tabs\.map\(\(tab\) => readAuthorizedTab\(tab, state\)\)/);
 });
 
 test("extension uses one configured API address without an editable origin field", async () => {

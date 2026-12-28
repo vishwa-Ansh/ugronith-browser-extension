@@ -27,6 +27,19 @@ export type ExtensionState = {
   permissions: Record<PermissionName, boolean>;
 };
 
+export type BrowserPageContext = {
+  tabId: string;
+  title: string;
+  url: string;
+  text: string;
+  selectedText: string;
+  headings: string[];
+  links: string[];
+  tables: string[];
+  codeSnippets: string[];
+  metaDescription: string;
+};
+
 export const DEFAULT_PERMISSIONS: Record<PermissionName, boolean> = {
   pageReading: false,
   tabAccess: false,

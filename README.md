@@ -19,9 +19,13 @@ Both Desktop and Web settings include **Browser Integration** to show setup inst
 
 The extension ID is pinned in `manifest.json`; the same ID must be present in every Native Messaging host allowlist. Never publish a replacement extension with a different key unless Desktop host registration is updated with it.
 
+## Page context sharing
+
+Use **Share page** for the active tab, or highlight up to eight tabs in Chrome and choose **Share selected tabs**. Each page must have an origin authorized in the extension. Shared page text, links, tables, code snippets, and metadata are kept by the active account session for 15 minutes and become available in Web and Desktop chat after the user attaches the context control above the composer. Install/apply the backend browser-context migration before sharing.
+
 ## Privacy model
 
-- Page content is read only after the user grants Chrome access for the active website and explicitly chooses **Share page**.
+- Page content is read only after the user grants Chrome access for each website and explicitly chooses **Share page** or **Share selected tabs**.
 - The extension does not enumerate history, read cookies, collect credentials, or automatically inspect tabs.
 - Chrome grants and Ugronith feature toggles are separate checks. Either can block access.
-- Page content is limited to visible text and headings in the current implementation; media, automation, and download actions are not yet available.
+- Page content is limited to visible text and selected page structure. Browser navigation, clicking, typing, screenshots, vision, media access, and downloads are not available.
