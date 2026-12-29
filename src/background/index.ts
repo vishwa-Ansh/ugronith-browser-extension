@@ -1,6 +1,8 @@
 import { DEFAULT_PERMISSIONS, type BrowserPageContext, type BrowserTaskAction, type ExtensionState, type PermissionName } from "../shared/protocol";
 import { API_BASE_URL, WEB_BASE_URL } from "../shared/config";
 
+void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => undefined);
+
 type Session = { token: string; apiBaseUrl: string; accountEmail?: string; expiresAt?: string };
 const API = "/api/developer/bridge";
 

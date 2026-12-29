@@ -4,15 +4,22 @@ import { readFile } from "node:fs/promises";
 
 const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
 
-test("extension uses Manifest V3 and an independent service worker", () => {
+test("extension uses Manifest V3 and opens its independent chat UI in the side panel", () => {
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.background.service_worker, "background.js");
-  assert.equal(manifest.action.default_popup, "popup.html");
+  assert.equal(manifest.action.default_popup, undefined);
+  assert.equal(manifest.side_panel.default_path, "popup.html");
+  assert.ok(manifest.permissions.includes("sidePanel"));
   assert.ok(manifest.options_page);
 });
 
+test("clicking the extension action opens the side panel", async () => {
+  const background = await readFile(new URL("../src/background/index.ts", import.meta.url), "utf8");
+  assert.match(background, /setPanelBehavior\(\{ openPanelOnActionClick: true \}\)/);
+});
+
 test("broad browser permissions stay optional", () => {
-  assert.deepEqual(manifest.permissions, ["storage", "activeTab", "alarms", "identity"]);
+  assert.deepEqual(manifest.permissions, ["storage", "activeTab", "alarms", "identity", "sidePanel"]);
   assert.ok(manifest.optional_permissions.includes("tabs"));
   assert.ok(manifest.optional_permissions.includes("scripting"));
   assert.deepEqual(manifest.optional_host_permissions, ["http://*/*", "https://*/*"]);
