@@ -60,10 +60,20 @@ async function pair() {
   await chrome.storage.local.set({ session: { token: result.token, apiBaseUrl: base, accountEmail: result.user?.email ?? "Ugronith account", expiresAt: result.expiresAt }, lastConnectedAt: Date.now(), sessionError: "" });
   await heartbeat();
 }
+let heartbeatInFlight: Promise<void> | undefined;
 async function heartbeat() {
-  const result = await api("/browser/heartbeat", { method: "POST" });
-  const current = await session(); if (current && typeof result.token === "string") await chrome.storage.local.set({ session: { ...current, token: result.token, expiresAt: result.expiresAt as string } });
-  await chrome.storage.local.set({ lastConnectedAt: Date.now(), sessionError: "" });
+  if (heartbeatInFlight) return heartbeatInFlight;
+  heartbeatInFlight = (async () => {
+    const result = await api("/browser/heartbeat", { method: "POST" });
+    const current = await session();
+    if (current && typeof result.token === "string") {
+      await chrome.storage.local.set({ session: { ...current, token: result.token, expiresAt: result.expiresAt as string } });
+    }
+    await chrome.storage.local.set({ lastConnectedAt: Date.now(), sessionError: "" });
+  })().finally(() => {
+    heartbeatInFlight = undefined;
+  });
+  return heartbeatInFlight;
 }
 async function readAuthorizedTab(tab: chrome.tabs.Tab, state: ExtensionState): Promise<BrowserPageContext> {
   if (!tab.id || !tab.url) throw new Error("A selected tab is no longer available.");
@@ -301,7 +311,30 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 chrome.tabs.onActivated.addListener(({ tabId }) => { void setSharedActiveTab(tabId).catch(() => undefined); });
 chrome.runtime.onInstalled.addListener((details) => { if (details.reason === "install") void chrome.storage.local.set({ permissions: DEFAULT_PERMISSIONS, authorizedOrigins: [] }); });
 chrome.alarms.create("ugronith-browser-heartbeat", { periodInMinutes: 1 });
-chrome.alarms.onAlarm.addListener((alarm) => { if (alarm.name === "ugronith-browser-heartbeat") void heartbeat().catch(async (error: Error) => { if (/401|403|revoked|expired/i.test(error.message)) await chrome.storage.local.remove("session"); await chrome.storage.local.set({ sessionError: error.message }); }); });
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name !== "ugronith-browser-heartbeat") return;
+  void (async () => {
+    const tokenBefore = (await session())?.token;
+    try {
+      await heartbeat();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Heartbeat failed.";
+      if (/401|403|revoked|expired/i.test(message)) {
+        const tokenAfter = (await session())?.token;
+        // If another request rotated the token mid-flight, retry once before clearing
+        if (tokenAfter && tokenAfter !== tokenBefore) {
+          await heartbeat().catch(async (retryErr: Error) => {
+            await chrome.storage.local.remove("session");
+            await chrome.storage.local.set({ sessionError: retryErr.message });
+          });
+          return;
+        }
+        await chrome.storage.local.remove("session");
+      }
+      await chrome.storage.local.set({ sessionError: message });
+    }
+  })();
+});
 
 chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
   if (!message || typeof message !== "object") return;
